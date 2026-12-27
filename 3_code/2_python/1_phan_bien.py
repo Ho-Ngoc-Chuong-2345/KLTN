@@ -4,6 +4,8 @@
 # %%
 import os, re, numpy as np, pandas as pd, pyfixest as pf, warnings; warnings.filterwarnings('ignore')
 from sklearn.metrics import roc_auc_score as auc
+import sys, importlib; sys.path.insert(0, '../2_python'); chung = importlib.import_module('9_chung')   # tên file bắt đầu bằng số nên không dùng được lệnh import thường
+lam_sach, hai_ben, dong_gop, p_wild, hang_hieu_dung, dac_trung, quy_tac_vua_doi, cay, logit, SO, NH, MU = chung.lam_sach, chung.hai_ben, chung.dong_gop, chung.p_wild, chung.hang_hieu_dung, chung.dac_trung, chung.quy_tac_vua_doi, chung.cay, chung.logit, chung.SO, chung.NH, chung.MU
 OUT = os.environ.get('OUT', '../../4_ket_qua/1_bang') + '/'; TAM = os.environ.get('TAM', '../tam') + '/'
 def luu(d, ten): d.to_csv(OUT+ten+'.csv', index=False, encoding='utf-8-sig'); print('\n', ten); print(d.round(3).to_string()); return d
 d, P0, V = (pd.read_parquet(f'{TAM}{k}.parquet') for k in ('d','P','V')); P = P0[P0.sheet=='moi'].copy()
@@ -19,8 +21,7 @@ luu(pd.DataFrame([(t, len(x), x.y.mean()) for t, x in (('Phí quý trước lớ
 # ## 51. Các mã có nhiều báo giá đã bị bỏ: kết quả có thể lệch bao nhiêu
 # Với mã có nhiều báo giá trong một quý, so **tập** các mức phí. Cận dưới: chỉ tính là đổi nếu không mức phí nào còn lại. Cận trên: tính là đổi nếu tập phí khác đi.
 # %%
-R = pd.read_parquet(TAM+'rpw.parquet'); src = open('../2_python/0_do_cung_gia.py', encoding='utf-8').read()     # dùng lại đúng đoạn làm sạch của notebook chính
-doan = src[src.index('R.columns = [{'):src.index('trung = d.duplicated')]; ns = dict(pd=pd, np=np, re=re, R=R); exec(doan, ns); D0 = ns['d']; D0 = D0[D0.sheet=='moi']
+R = pd.read_parquet(TAM+'rpw.parquet'); D0 = lam_sach(R)[0]; D0 = D0[D0.sheet=='moi']     # dùng đúng hàm làm sạch của notebook chính, trước bước bỏ mã trùng
 g = D0.groupby(['dv','t']).agg(tap=('F', lambda s: tuple(sorted(set(s.round(2))))), n=('F','size'), A=('A','first')).reset_index().sort_values(['dv','t'])
 for k in ('tap','t','n','A'): g['tr_'+k] = g.groupby('dv')[k].shift()
 g = g[(g.t-g.tr_t==1) & np.isclose(g.A, g.tr_A)]; g = g[g.tr_tap.map(max)>0]; nhieu = (g.n>1)|(g.tr_n>1); khac = g.tap!=g.tr_tap; het = np.array([not set(a)&set(b) for a, b in zip(g.tap, g.tr_tap)])
@@ -99,13 +100,10 @@ print('các cách trả', K[K.so==1].tra.value_counts().head(8).to_dict())
 # %% [markdown]
 # ## 58. RQ2: có bao nhiêu hãng thật sự quyết định con số, và suy luận khi số cụm hiệu dụng nhỏ
 # %%
-m = K.groupby('hhq').so.transform('mean'); L = K[(m>0)&(m<1)].copy(); L['yd'] = L.y-L.groupby('hhq').y.transform('mean'); L['xd'] = L.so-L.groupby('hhq').so.transform('mean')
-A = (L.xd*L.yd).groupby(L.hang).sum(); B = (L.xd**2).groupby(L.hang).sum(); hs = A.index; A, B = A.to_numpy(), B.to_numpy(); S = B.sum(); b = A.sum()/S; se = lambda a, bb: np.sqrt(((a-np.asarray(bb)[...,None]*B)**2).sum(-1))/S
-W = np.random.default_rng(1).choice([-1.,1.], (9999,len(A)))
-def pw(h): a = A-h*B; w = W*a; bs = w.sum(1)/S; return np.mean(np.abs(bs/se(w,bs)) >= abs((b-h)/se(A,b)))
+L = K[hai_ben(K, 'hhq')].copy(); A, B = dong_gop(L, 'hhq'); hs = A.index; A, B = A.to_numpy(), B.to_numpy(); S = B.sum(); b = A.sum()/S; se = lambda a, bb: np.sqrt(((a-bb*B)**2).sum())/S; pw = lambda h: p_wild(A, B, h=h)
 luoi = np.arange(-20,8,.1); ok = [h for h in luoi if pw(h)>.05]; tr = pd.Series(B/S, hs).sort_values(ascending=False); bo = pd.Series((A.sum()-A)/(S-B), hs)
 gh = V.hang.value_counts(normalize=True)
-luu(pd.DataFrame([('Ước lượng chính (điểm %)', b), ('p, wild cluster bootstrap', pw(0.)), ('CI dưới, wild cluster bootstrap', min(ok)), ('CI trên, wild cluster bootstrap', max(ok)), ('Số hãng có cả hai kênh', len(A)), ('Số hãng hiệu dụng trong RQ2', 1/((B/S)**2).sum()), ('Số hãng hiệu dụng trong RQ1', 1/(gh**2).sum()), ('Trọng số của Western Union (%)', 100*tr['westernunion']), ('Trọng số của MoneyGram (%)', 100*tr['moneygram']), ('Trọng số của Ria (%)', 100*tr['ria']), ('Bỏ từng hãng: ước lượng thấp nhất', bo.min()), ('Bỏ từng hãng: ước lượng cao nhất', bo.max()), ('Poisson: tỷ số tần suất số/quầy', poi[0]), ('Poisson: CI dưới', poi[1]), ('Poisson: CI trên', poi[2]), ('Mức nhỏ nhất phát hiện được với lực 80% (điểm %)', 2.8*se(A,b))], columns=['Chỉ số','Giá trị']), '58_suy_luan_rq2'); print(bo.sort_values().iloc[[0,1,-2,-1]])
+luu(pd.DataFrame([('Ước lượng chính (điểm %)', b), ('p, wild cluster bootstrap', pw(0.)), ('CI dưới, wild cluster bootstrap', min(ok)), ('CI trên, wild cluster bootstrap', max(ok)), ('Số hãng có cả hai kênh', len(A)), ('Số hãng hiệu dụng trong RQ2', hang_hieu_dung(B)), ('Số hãng hiệu dụng trong RQ1', 1/(gh**2).sum()), ('Trọng số của Western Union (%)', 100*tr['westernunion']), ('Trọng số của MoneyGram (%)', 100*tr['moneygram']), ('Trọng số của Ria (%)', 100*tr['ria']), ('Bỏ từng hãng: ước lượng thấp nhất', bo.min()), ('Bỏ từng hãng: ước lượng cao nhất', bo.max()), ('Poisson: tỷ số tần suất số/quầy', poi[0]), ('Poisson: CI dưới', poi[1]), ('Poisson: CI trên', poi[2]), ('Mức nhỏ nhất phát hiện được với lực 80% (điểm %)', 2.8*se(A,b))], columns=['Chỉ số','Giá trị']), '58_suy_luan_rq2'); print(bo.sort_values().iloc[[0,1,-2,-1]])
 # %%
 g = L.groupby(['hang','hhq','so']).y.mean().unstack(); g = (g[1.]-g[0.]).groupby('hang').agg(['mean','size']); se_h = (L.groupby(['hang','hhq','so']).y.mean().unstack().pipe(lambda x: x[1.]-x[0.])).groupby('hang').sem(); g['se'] = se_h; g = g[g['size']>=30].sort_values('mean').reset_index(); g['ten'] = g.hang.map(V.groupby('hang').firm.agg(lambda s: s.mode()[0])); g.to_csv(OUT+'59_rq2_tung_hang.csv', index=False, encoding='utf-8-sig')
 luu(pd.DataFrame([('Số hãng có từ 30 ô', len(g)), ('Kênh số thấp hơn', (g['mean']<0).sum()), ('Bằng nhau', (g['mean']==0).sum()), ('Kênh số cao hơn', (g['mean']>0).sum()), ('Chênh lệch trung vị giữa các hãng (điểm %)', g['mean'].median()), ('Trung bình, mỗi hãng một phiếu (điểm %)', g['mean'].mean())], columns=['Chỉ số','Giá trị']), '59b_dem_hang')
@@ -116,7 +114,7 @@ luu(pd.DataFrame([('Số hãng có từ 30 ô', len(g)), ('Kênh số thấp hơ
 import currency_converter as cc
 X = P[(P.X>0)&(P.ty_gia_khach>0)&(P.tr_ty_gia_khach>0)&~np.isclose(P.X,1,atol=1e-6)].copy(); X = X[((100*(1-X.ty_gia_khach/X.X)-X.M).abs()<.1)&((100*(1-X.tr_ty_gia_khach/X.tr_X)-X.tr_M).abs()<.1)&(X.dx.abs()<30)&(X.dm.abs()<20)]
 C = cc.CurrencyConverter(fallback_on_missing_rate=True, fallback_on_wrong_date=True); nhan = {'IND':'INR','PHL':'PHP','MEX':'MXN','THA':'THB','IDN':'IDR','CHN':'CNY','MYS':'MYR','BRA':'BRL','ZAF':'ZAR','TUR':'TRY','ROU':'RON','BGR':'BGN'}
-gui = R.dropna(subset=['cc1 lcu code' if 'cc1 lcu code' in R else 'tien']).groupby('source_code')['cc1 lcu code' if 'cc1 lcu code' in R else 'tien'].agg(lambda s: s.mode()[0]).to_dict(); X['s'] = X.source_code.map(gui); X['e'] = X.destination_code.map(nhan); X = X[X.e.notna()&X.s.isin(C.currencies)&X.tra_noi_te&X.ngay.notna()&X.tr_ngay.notna()]
+gui = R.dropna(subset=['cc1 lcu code']).groupby('source_code')['cc1 lcu code'].agg(lambda s: s.mode()[0]).to_dict(); X['s'] = X.source_code.map(gui); X['e'] = X.destination_code.map(nhan); X = X[X.e.notna()&X.s.isin(C.currencies)&X.tra_noi_te&X.ngay.notna()&X.tr_ngay.notna()]
 def ty(a):
     try: return C.convert(1, a.s, a.e, date=a.ngay.date())
     except Exception: return np.nan
@@ -133,7 +131,7 @@ for duoi, X in (('', X0[gan].copy()), ('_khong_loc', X0.copy())):
 # %% [markdown]
 # ## 61. RQ4: mốc đơn giản mạnh hơn, và độ khớp của xác suất
 # %%
-D = pd.read_parquet(TAM+'D.parquet'); D['nn'] = np.random.default_rng(0).random(len(D)); so = D.dvu*(D.so_ky+3)-3*.15; D['Tần suất của dịch vụ, kéo về tần suất của hãng'] = (so+5*D.hng)/(D.so_ky+5)
+D = pd.read_parquet(TAM+'D.parquet'); D['nn'] = np.random.default_rng(0).random(len(D)); so = D.dvu*(D.so_ky+3)-3*MU; D['Tần suất của dịch vụ, kéo về tần suất của hãng'] = (so+5*D.hng)/(D.so_ky+5)
 def bat(x, m, q=.2): k = x.sort_values([m,'nn'], ascending=[False,True]); r = k.groupby('t').cumcount()/k.groupby('t').y.transform('size'); return 100*k.y[r<q].sum()/k.y.sum()
 MD = ['Tần suất của hãng','Tần suất của dịch vụ','Tần suất của dịch vụ, kéo về tần suất của hãng','Vừa đổi, rồi đến tần suất','Hồi quy logistic','LightGBM']
 luu(pd.DataFrame([(m, auc(D.y, D[m]), bat(D,m,.1), bat(D,m,.2), bat(D,m,.3)) for m in MD], columns=['Cách đoán','AUC','% bắt được, xem 10%','xem 20%','xem 30%']), '61_moc_manh')
@@ -147,8 +145,8 @@ o = np.percentile(o,[2.5,97.5],axis=0); luu(pd.DataFrame([('AUC', auc(D.y,D.Ligh
 # %%
 a = d[(d.sheet=='moi')&(d.t==2025*4+2)].copy(); a = a[(a.t-a.tr_t==2)&np.isclose(a.A,a.tr_A)&(a.tr_F>0)]; a['doi'] = (a.F-a.tr_F).abs()>.005; a['dx'] = 100*np.log(a.X/a.tr_X); a['t'] = 2025*4+1; a['nam'] = 2026
 V1 = pd.concat([pd.read_parquet(TAM+'V.parquet'), a[[c for c in a.columns if c in pd.read_parquet(TAM+'V.parquet').columns]]], ignore_index=True)
-s5 = open('../2_python/0_do_cung_gia.py', encoding='utf-8').read(); s5 = s5[s5.index('import numpy as np, pandas as pd, os, warnings, lightgbm as lgb'):s5.index('# chọn tham số trên 2018')].replace("pd.read_parquet(TAM + 'V.parquet')",'V1'); ns = {'V1':V1}; exec(s5, ns); T = ns['V']; tr, te = T[T.nam<2026], T[T.nam==2026].copy(); ch = pd.read_csv(OUT+'40_chon_tham_so.csv').sort_values('Brier 2018').iloc[0]
-te['LightGBM'] = np.mean([ns['cay'](tr, te, ns['SO']+ns['NH'], s_, num_leaves=int(ch.num_leaves), n_estimators=int(ch.n_estimators)) for s_ in range(3)], axis=0); te['Hồi quy logistic'] = ns['logit'](tr, te); te['Tần suất của hãng'] = te.h; te['Tần suất của dịch vụ'] = te.dvu; te[MD[3]] = te.dvu_ky_truoc.fillna(0)+.01*((te.dvu*(te.so_ky+3)-3*.15)+5*te.hng)/(te.so_ky+5); te['nn'] = np.random.default_rng(0).random(len(te)); M2 = [MD[0],MD[1],MD[3],MD[4],MD[5]]
+T = dac_trung(V1, pd.read_parquet(TAM+'d.parquet')); tr, te = T[T.nam<2026], T[T.nam==2026].copy(); ch = pd.read_csv(OUT+'40_chon_tham_so.csv').sort_values('Brier 2018').iloc[0]
+te['LightGBM'] = np.mean([cay(tr, te, SO+NH, s_, num_leaves=int(ch.num_leaves), n_estimators=int(ch.n_estimators)) for s_ in range(3)], axis=0); te['Hồi quy logistic'] = logit(tr, te); te['Tần suất của hãng'] = te.h; te['Tần suất của dịch vụ'] = te.dvu; te[MD[3]] = quy_tac_vua_doi(te); te['nn'] = np.random.default_rng(0).random(len(te)); M2 = [MD[0],MD[1],MD[3],MD[4],MD[5]]
 gi = te.groupby('hang').indices; hs = list(gi); r = np.random.default_rng(1); o = np.array([[auc(z.y,z[m]) for m in M2] for z in (te.iloc[np.concatenate([gi[hs[i]] for i in r.integers(0,len(hs),len(hs))])] for _ in range(400))]); c = np.percentile(o[:,[4]]-o, [2.5,97.5], axis=0)
 luu(pd.DataFrame([(m, auc(te.y,te[m]), bat(te,m), auc(te.y,te.LightGBM)-auc(te.y,te[m]), c[0,i], c[1,i]) for i, m in enumerate(M2)], columns=['Cách đoán','AUC','% bắt được, xem 20%','LightGBM hơn (AUC)','CI dưới','CI trên']), '62_quy_3_2025'); luu(pd.DataFrame([('Số cặp', len(te)), ('Số hãng', te.hang.nunique()), ('% đổi phí', 100*te.y.mean())], columns=['Chỉ số','Giá trị']), '62b_mau_quy_3_2025')
 # %% [markdown]

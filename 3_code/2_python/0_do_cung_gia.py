@@ -16,60 +16,9 @@ if not os.path.exists(CACHE):
     for k in d.columns[d.dtypes.astype(str).isin(['object','str','string'])]: d[k] = d[k].astype(str)
     d.to_parquet(CACHE)
 R = pd.read_parquet(CACHE)
-R.columns = [{'cc1 lcu amount':'A','cc1 lcu fee':'F','cc1 lcu fx rate':'ty_gia_khach','cc1 fx margin':'M','cc1 total cost %':'C','cc1 lcu code':'tien','cc2 lcu amount':'A2','cc2 lcu fee':'F2','inter lcu bank fx':'X','payment instrument':'tra','access point':'kenh_goc','pickup method':'nhan','speed actual':'toc_do'}.get(c, c) for c in R.columns]
-dem = [('Báo giá trong file gốc', len(R))]
-for k in ('tra','kenh_goc','nhan','toc_do','firm_type','transparent'): R[k] = R[k].str.lower().str.strip()
-R['hang'] = R.firm.str.lower().str.replace(r'[^a-z0-9]', '', regex=True)
-R['hang'] = R.hang.replace({'transferwise': 'wise',            # TransferWise đổi tên thành Wise năm 2021
-    'dahabshil': 'dahabshiil', 'santanderenvos': 'santanderenvios', 'akbarmoneychange': 'akbarmoneychanger', 'uniquexchange': 'uniqueexchange', 'punjabinationalbank': 'punjabnationalbank', 'expressmoney': 'xpressmoney', 'lyca': 'lycaremit', 'lebaramoney': 'lebara'})   # cùng hãng, file gốc viết khác nhau
-R['t'] = R.period.str[:4].astype(int)*4 + R.period.str[5].astype(int) - 1; R['nam'] = R.period.str[:4].astype(int)
-d = R[R.transparent == 'yes'].copy(); dem.append(('Bỏ dịch vụ không công bố tỷ giá', len(d)))
-d = d[(d.A > 0) & d.F.notna() & d.M.notna() & (d.F >= 0)]; dem.append(('Bỏ dòng thiếu số tiền gửi, phí, chênh lệch tỷ giá, hoặc phí âm', len(d)))
-# Bảy đặc điểm nhận diện dịch vụ. Sáu đặc điểm đầu có sẵn trong file. Đặc điểm thứ bảy là đồng tiền người nhận lấy: file không ghi, nên suy từ tỷ giá liên ngân hàng X.
-KHOA = ['sheet','corridor','hang','tra','kenh_goc','nhan']; d['dv0'] = ''
-for k in KHOA: d['dv0'] = d.dv0 + d[k].fillna('').astype(str) + '|'
-NGUONG_TIEN = 2.                                             # hai báo giá có X lệch nhau quá 2 lần được coi là hai đồng tiền
-def dong_tien(x, nguong=np.log(NGUONG_TIEN)):
-    """Theo từng mã, nối báo giá quý này với dòng tiền có X gần nhất ở lần thấy trước. Lệch quá ngưỡng thì mở dòng mới."""
-    ra = np.empty(len(x), int); dong = []; lx_ = x.lx.to_numpy()          # dong: log X gần nhất của từng dòng tiền
-    for _, ix in x.groupby('t', sort=True).indices.items():
-        lx = lx_[ix]; nhom = np.r_[0, np.cumsum(np.diff(lx) > nguong)]; tam = [lx[nhom == j].mean() for j in range(nhom[-1]+1)]
-        cap = sorted((abs(m-s), j, i) for j, m in enumerate(tam) for i, s in enumerate(dong) if abs(m-s) <= nguong); gan, da = {}, set()
-        for _, j, i in cap:
-            if j not in gan and i not in da: gan[j] = i; da.add(i)
-        for j, m in enumerate(tam):
-            if j not in gan: gan[j] = len(dong); dong.append(m)
-            dong[gan[j]] = m
-        ra[ix] = [gan[j] for j in nhom]
-    return pd.Series(ra, index=x.index)
-d['lx'] = np.log(d.X.where(d.X > 0)).fillna(0); d = d.sort_values(['dv0','t','lx'], kind='stable').reset_index(drop=True)
-nhieu = d.groupby('dv0').lx.transform(lambda s: s.max()-s.min()) > np.log(NGUONG_TIEN)
-d['dong_tien'] = 0; d.loc[nhieu, 'dong_tien'] = pd.concat([dong_tien(x) for _, x in d[nhieu].groupby('dv0')])
-d['dv'] = d.dv0 + d.dong_tien.astype(str)
-d['tra_noi_te'] = d.X / d.groupby(['sheet','corridor','period']).X.transform('max') > .5   # chỉ dùng để chọn báo giá nội tệ khi vẽ hình và khi so với tỷ giá ECB, không dùng để ghép
-d = d.drop_duplicates(['dv','t','A','F','M','C','ty_gia_khach']); dem.append(('Bỏ dòng trùng dịch vụ, quý và giá', len(d)))
-trung = d.duplicated(['dv','t'], keep=False); d = d[~trung]; dem.append(('Bỏ dịch vụ có nhiều báo giá khác nhau trong cùng quý (không ghép chắc chắn được)', len(d)))
-def kenh(s):
-    if not isinstance(s, str): return 'khac'
-    p = set(re.split(r'\s*,\s*', s)); so_ = {'internet','mobile phone','on-line','on mobile phone'}; q = {'agent','bank branch','post office branch','post office','at branch'}
-    return 'so' if p <= so_ else 'quay' if p <= q else 'khac'
-d['kenh'] = d.kenh_goc.map({s: kenh(s) for s in d.kenh_goc.unique()})
-def dang_phi(r1, r2, tl):
-    return np.select([(r1 == 0) & (r2 == 0), np.isclose(r1, r2, atol=.005), (r1 > 0) & (np.abs(r2/np.where(r1 > 0, r1, 1)/tl - 1) < .03)], ['khong_phi','co_dinh','ty_le'], 'hon_hop')
-d['dang'] = np.where(d.F2.isna() | ~(d.A2 > 0), 'thieu', dang_phi(d.F, d.F2.fillna(-1), d.A2/d.A))
-def ngay(s):
-    a = pd.to_datetime(s.str.slice(0, 10), format='%Y-%m-%d', errors='coerce'); return a.fillna(pd.to_datetime(s, format='%d/%b/%Y', errors='coerce'))
-d['ngay'] = ngay(d.date)
-d = d.sort_values(['dv','t']).reset_index(drop=True); g = d.groupby('dv')
-for k in ('t','A','F','M','C','X','ty_gia_khach','ngay','dang','toc_do'): d['tr_'+k] = g[k].shift()
-P = d[(d.t - d.tr_t == 1)].copy(); dem.append(('Cặp quý liền nhau của cùng dịch vụ', len(P)))
-P = P[np.isclose(P.A, P.tr_A)]; dem.append(('Trong đó số tiền gửi không đổi', len(P)))
-P['doi'] = (P.F - P.tr_F).abs() > .005                       # phí nội tệ đổi hơn nửa xu
-P['co_phi'] = P.tr_F > 0                                   # chọn mẫu theo phí quý TRƯỚC; nếu dùng cả phí quý sau thì mọi dịch vụ đang miễn phí chỉ lọt vào mẫu khi có đổi phí
-P['dm'] = P.M - P.tr_M; P['dx'] = 100*np.log(P.X/P.tr_X); P['dr'] = 100*np.log(P.ty_gia_khach/P.tr_ty_gia_khach); P['ngay_cach'] = (P.ngay - P.tr_ngay).dt.days
-P['chep_lai'] = (P.dx.abs() > .5) & (P.dr == 0)               # tỷ giá thị trường đã đổi mà tỷ giá báo khách y nguyên
-P['gd2'] = np.where(P.t >= 2021*4+1, 'sau', 'truoc')           # từ Q2/2021 cách thu thập đổi: khảo sát trải ra nhiều tuần thay vì vài ngày
-V = P[(P.sheet == 'moi') & P.co_phi].copy(); dem.append(('Mẫu chính: từ Q2/2016, dịch vụ có thu phí ở quý trước', len(V)))
+import sys, importlib; sys.path.insert(0, '../2_python'); chung = importlib.import_module('9_chung')   # tên file bắt đầu bằng số nên không dùng được lệnh import thường
+lam_sach = chung.lam_sach        # mã làm sạch và ghép nằm ở 9_chung.py để mọi notebook dùng đúng một định nghĩa
+D0, d, P, V, dem = lam_sach(R)
 S = luu(pd.DataFrame(dem, columns=['Bước','Số dòng']), '01_so_dong')
 d.to_parquet(TAM + 'd.parquet'); P.to_parquet(TAM + 'P.parquet'); V.to_parquet(TAM + 'V.parquet')
 tq = luu(pd.DataFrame([('Số cặp quý', len(V)), ('Số dịch vụ', V.dv.nunique()), ('Số hãng', V.hang.nunique()), ('Số hành lang', V.corridor.nunique()), ('Nước gửi', V.source_code.nunique()), ('Nước nhận', V.destination_code.nunique()), ('Số lần đổi phí', int(V.doi.sum())), ('Khoảng cách trung vị giữa hai lần khảo sát (ngày)', V.ngay_cach.median())], columns=['Chỉ số','Giá trị']), '02_tong_quan')
@@ -294,24 +243,9 @@ from sklearn.linear_model import LogisticRegression; from sklearn.preprocessing 
 from sklearn.metrics import roc_auc_score, average_precision_score, brier_score_loss
 OUT = os.environ.get('OUT', '../../4_ket_qua/1_bang') + '/'; TAM = os.environ.get('TAM', '../tam') + '/'
 def luu(d, ten, index=False): d.to_csv(OUT + ten + '.csv', index=index, encoding='utf-8-sig'); return d
-V = pd.read_parquet(TAM + 'V.parquet').sort_values(['dv','t']).reset_index(drop=True); V['y'] = V.doi.astype(int); mu = .15
-def qua_khu(k, ten, m=10):
-    a = V.groupby(k+['t']).y.agg(['sum','size']).reset_index(); g = a.groupby(k)
-    a['s'] = g['sum'].cumsum()-a['sum']; a['n'] = g['size'].cumsum()-a['size']; a['tl'] = g['sum'].shift()/g['size'].shift(); a['cach'] = a.t-g.t.shift()
-    a[ten] = (a.s+m*mu)/(a.n+m); a[ten+'_ky_truoc'] = a.tl.where(a.cach == 1)
-    return V.merge(a[k+['t',ten,ten+'_ky_truoc']], on=k+['t'], how='left', validate='m:1')
-for k, t in ((['hang'],'h'),(['corridor'],'hl'),(['hang','corridor'],'hhl'),(['dv'],'dvu'),(['source_code'],'ng'),(['hang','source_code'],'hng'),(['hang','kenh'],'hk')): V = qua_khu(k, t, 3 if t=='dvu' else 10)
-g = V.groupby('dv'); V['so_ky'] = g.cumcount(); last = V.t.where(V.y==1).groupby(V.dv).ffill().groupby(V.dv).shift(); V['tuoi'] = V.t-last; V['tuoi_thieu'] = V.tuoi.isna().astype(int); V['tuoi'] = V.tuoi.fillna(V.so_ky+1).clip(upper=20)
-V['phi_pct'] = 100*V.tr_F/V.A; V['duoi'] = np.select([(V.tr_F*100).round()%100 == 0, (V.tr_F*100).round()%100 == 99], ['chan','99'], 'khac')
-gc = d0 = pd.read_parquet(TAM + 'd.parquet'); d0 = d0[d0.sheet=='moi']; md = d0.groupby(['corridor','t']).C.median().rename('md').reset_index(); md['t'] += 1
-V = V.merge(md, on=['corridor','t'], how='left'); V['so_voi_hl'] = V.tr_C-V.md; V['ab_dx'] = V.dx.abs().clip(upper=30); V['ab_dx_truoc'] = V.groupby('dv').ab_dx.shift(); V['quy'] = V.t%4
-SO = [c for t in ('h','hl','hhl','dvu','ng','hng','hk') for c in (t, t+'_ky_truoc')] + ['tuoi','tuoi_thieu','so_ky','phi_pct','tr_M','tr_C','so_voi_hl','ab_dx_truoc']
-NH = ['kenh','tra','nhan','firm_type','tr_dang','duoi','quy']
-for c in NH: V[c] = V[c].fillna('thieu').astype(str).astype('category')
-def cay(tr, te, c, seed=0, **kw):
-    p = dict(n_estimators=300, learning_rate=.03, num_leaves=15, min_child_samples=300, subsample=.8, subsample_freq=1, colsample_bytree=.6, verbose=-1, n_jobs=4, random_state=seed); p.update(kw); return lgb.LGBMClassifier(**p).fit(tr[c], tr.y).predict_proba(te[c])[:,1]
-def logit(tr, te):
-    med = tr[SO].median(); f = make_pipeline(make_column_transformer((StandardScaler(), SO), (OneHotEncoder(handle_unknown='ignore', min_frequency=200), NH)), LogisticRegression(C=.1, max_iter=400)); return f.fit(tr[SO+NH].fillna(med), tr.y).predict_proba(te[SO+NH].fillna(med))[:,1]
+import sys, importlib; sys.path.insert(0, '../2_python'); chung = importlib.import_module('9_chung')   # tên file bắt đầu bằng số nên không dùng được lệnh import thường
+dac_trung, quy_tac_vua_doi, cay, logit, SO, NH = chung.dac_trung, chung.quy_tac_vua_doi, chung.cay, chung.logit, chung.SO, chung.NH
+V = dac_trung(pd.read_parquet(TAM + 'V.parquet'), pd.read_parquet(TAM + 'd.parquet'))
 # chọn tham số trên 2018
 tr, va = V[V.nam < 2018], V[V.nam == 2018]; o = []
 for nl in (7,15,31):
@@ -320,7 +254,7 @@ CH = luu(pd.DataFrame(o, columns=['num_leaves','n_estimators','AUC 2018','Brier 
 D = []
 for y in range(2019, 2026):
     tr, te = V[V.nam < y], V[V.nam == y].copy(); te['Luôn đoán giữ phí'] = 0.; te['Tần suất chung'] = tr.y.mean()
-    te['Tần suất của hãng'] = te.h; te['Tần suất của hãng × hành lang'] = te.hhl; te['Tần suất của dịch vụ'] = te.dvu; te['Vừa đổi, rồi đến tần suất'] = (te.dvu_ky_truoc.fillna(0) + .01*((te.dvu*(te.so_ky+3)-3*mu)+5*te.hng)/(te.so_ky+5))/1.01; te['Kỳ trước hãng đổi bao nhiêu'] = te.h_ky_truoc.fillna(te.h)
+    te['Tần suất của hãng'] = te.h; te['Tần suất của hãng × hành lang'] = te.hhl; te['Tần suất của dịch vụ'] = te.dvu; te['Vừa đổi, rồi đến tần suất'] = quy_tac_vua_doi(te)/1.01; te['Kỳ trước hãng đổi bao nhiêu'] = te.h_ky_truoc.fillna(te.h)
     te['Hồi quy logistic'] = logit(tr, te); te['LightGBM'] = np.mean([cay(tr, te, SO+NH, s, **TS) for s in range(3)], axis=0); te['LightGBM + tỷ giá trong quý'] = np.mean([cay(tr, te, SO+NH+['ab_dx'], s, **TS) for s in range(3)], axis=0); D.append(te)
 D = pd.concat(D, ignore_index=True); MH = list(D.columns[D.columns.get_loc('Luôn đoán giữ phí'):]); D.to_parquet(TAM + 'D.parquet')
 rgx = np.random.default_rng(0); D['nn'] = rgx.random(len(D))      # phá hòa ngẫu nhiên, cố định seed

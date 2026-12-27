@@ -23,12 +23,12 @@ S = luu(pd.DataFrame([dong('Mọi hãng, mọi cách nhận', D), dong('Mọi h�
 # Một số ngân hàng và bưu điện bán dịch vụ của Western Union, MoneyGram hoặc Ria nhưng RPW ghi dưới tên riêng. Ở đây chúng cũng bị bỏ. Cách so như bảng 89: cùng hãng, hành lang và quý; ô cùng ngày so thêm trong cùng cặp ngày.
 # %%
 from scipy.stats import t as T
+import sys, importlib; sys.path.insert(0, '../2_python'); chung = importlib.import_module('9_chung')   # tên file bắt đầu bằng số nên không dùng được lệnh import thường
+hai_ben, dong_gop = chung.hai_ben, chung.dong_gop
 V = pd.read_parquet(TAM+'V.parquet'); V = V[V.kenh.isin(['so','quay'])].copy(); V['so'] = (V.kenh=='so')*1.; V['y'] = 100.*V.doi
 O = ['hang','corridor','t']; ON = O+['ngay','tr_ngay']
-def hai_ben(x, g): a = x.groupby(g).so.transform('mean'); return (a>0)&(a<1)
 def uoc(x, g):
-    x = x[hai_ben(x,g)]; a = x.y-x.groupby(g).y.transform('mean'); b = x.so-x.groupby(g).so.transform('mean')
-    z = pd.DataFrame({'c':x.hang,'A':a*b,'D':b*b}).groupby('c').sum(); S = z.D.sum(); k = z.A.sum()/S; e = z.A-k*z.D; n = len(z); s = np.sqrt((e**2).sum()*n/(n-1))/S; q = T.ppf(.975,n-1); return len(x), n, k, k-q*s, k+q*s
+    x = x[hai_ben(x,g)]; A, D_ = dong_gop(x,g); S = D_.sum(); k = A.sum()/S; n = len(A); s = np.sqrt(((A-k*D_)**2).sum()*n/(n-1))/S; q = T.ppf(.975,n-1); return len(x), n, k, k-q*s, k+q*s
 V = V[hai_ben(V,O)].copy(); V['cung'] = hai_ben(V,ON); V['o_cung'] = V.groupby(O).cung.transform('max')
 TH = V.hang.str.contains(r'westernunion|moneygram|^ria|viaria', regex=True)
 luu(pd.DataFrame([(ten, o)+uoc(z,g) for ten, x in (('Mọi hãng',V),('Bỏ ba hãng lớn',V[~V.hang.isin(LON3)]),('Bỏ ba hãng lớn và đối tác',V[~TH])) for o, z, g in (('Mọi ô',x,O),('Cùng ngày',x[x.cung],ON),('Khác ngày',x[~x.o_cung],O))], columns=['Mẫu','Ô','Số cặp','Số hãng','Kênh số trừ quầy','CI dưới','CI trên']), '97_bo_doi_tac');

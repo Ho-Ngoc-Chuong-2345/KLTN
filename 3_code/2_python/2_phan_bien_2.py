@@ -4,6 +4,8 @@
 # %%
 import os, re, numpy as np, pandas as pd, pyfixest as pf, warnings; warnings.filterwarnings('ignore')
 from sklearn.metrics import roc_auc_score as auc
+import sys, importlib; sys.path.insert(0, '../2_python'); chung = importlib.import_module('9_chung')   # tên file bắt đầu bằng số nên không dùng được lệnh import thường
+lam_sach, mo_phong, dong_gop, p_wild, hang_hieu_dung = chung.lam_sach, chung.mo_phong, chung.dong_gop, chung.p_wild, chung.hang_hieu_dung
 OUT = os.environ.get('OUT', '../../4_ket_qua/1_bang') + '/'; TAM = os.environ.get('TAM', '../tam') + '/'
 def luu(d, ten): d.to_csv(OUT+ten+'.csv', index=False, encoding='utf-8-sig'); print('\n', ten); print(d.round(3).to_string()); return d
 d, P, V = (pd.read_parquet(f'{TAM}{k}.parquet') for k in ('d','P','V')); d = d[d.sheet=='moi'].copy(); P = P[P.sheet=='moi'].copy()
@@ -32,9 +34,7 @@ o += [('Chênh lệch trong cùng hãng và quý (điểm %)', m['Estimate'], np
 # %%
 K = V[V.kenh.isin(['so','quay'])].copy(); K['so'] = 1.*(K.kenh=='so'); K['ss'] = 1.*~K.cung; n_ = P.set_index(['dv','t']).F; lay = lambda k: n_.reindex(pd.MultiIndex.from_arrays([K.dv, K.t+k])).to_numpy()
 K['dao'] = K.doi & (((lay(1)-K.tr_F).abs()<=.005) | ((K.F-lay(-2)).abs()<=.005)); K['y2'] = 100.*(K.doi&~K.dao)
-def wild(X, c='y', B=9999):
-    m = X.groupby('hhq').so.transform('mean'); L = X[(m>0)&(m<1)].copy(); L['a'] = L[c]-L.groupby('hhq')[c].transform('mean'); L['b'] = L.so-L.groupby('hhq').so.transform('mean')
-    A = (L.a*L.b).groupby(L.hang).sum().to_numpy(); D = (L.b**2).groupby(L.hang).sum().to_numpy(); S = D.sum(); W = np.random.default_rng(1).choice([-1.,1.], (B,len(A))); w = W*A; bs = w.sum(1)/S; se = np.sqrt(((w-bs[:,None]*D)**2).sum(1))/S; b0 = A.sum()/S; return np.mean(np.abs(bs/se) >= abs(b0/(np.sqrt(((A-b0*D)**2).sum())/S))), 1/((D/S)**2).sum()
+def wild(X, c='y'): A, D = dong_gop(X, 'hhq', c); return p_wild(A, D), hang_hieu_dung(D)
 o = []
 for nm, X, f in [('Cách chính', K, 'y~so|hhq'), ('Thêm biến tốc độ có đổi', K, 'y~so+ss|hhq'), ('Không tính lần đổi rồi quay lại', K, 'y2~so|hhq'), ('Chỉ cặp cùng tốc độ', K[K.cung], 'y~so|hhq'), ('Chỉ cặp cùng tốc độ, bỏ Ria', K[K.cung&(K.hang!='ria')], 'y~so|hhq'), ('Cùng tốc độ, không tính quay lại', K[K.cung], 'y2~so|hhq')] + [(k, K[K.ky==k], 'y~so|hhq') for k in KY] + [(k+', cùng tốc độ', K[(K.ky==k)&K.cung], 'y~so|hhq') for k in KY]:
     m = pf.feols(f, X, vcov={'CRV1':'hang'}); r = m.tidy().loc['so']; w = wild(X, f[:2].strip('~')) if '+' not in f else (np.nan, np.nan); o.append((nm, m._N, r['Estimate'], r['2.5%'], r['97.5%'], r['Pr(>|t|)'], *w))
@@ -63,18 +63,6 @@ luu(pd.DataFrame(o, columns=['Mẫu','Số cặp','Số hành lang','Lên giá 1
 # %% [markdown]
 # ## 76. Mô phỏng khảo sát: nhiều lượt hơn, khoảng tin cậy, bỏ Rwanda, tổng chi phí, chi phí khảo sát khác nhau
 # %%
-def mo_phong(P, cs, q, seed=0, T0=2019*4, gia_so=1., ngan=False):
-    r = np.random.default_rng(seed); ds = pd.Index(P.dv.unique()); N = len(ds); P = P.assign(i=ds.get_indexer(P.dv)); hs = pd.factorize(P.drop_duplicates('i').set_index('i').hang.sort_index())[0]; H = hs.max()+1; b, bm, ev, ex, vua = (np.zeros(N) for _ in range(5)); lan = np.full(N,-1); kq = []
-    for t, g in P.groupby('t'):
-        i, F, A, M, so = g.i.to_numpy(), g.F.to_numpy(), g.A.to_numpy(), g.M.to_numpy(), (g.kenh=='so').to_numpy(); moi = lan[i]<0; b[i[moi]] = g.tr_F.to_numpy()[moi]; bm[i[moi]] = g.tr_M.to_numpy()[moi]; lan[i[moi]] = t-1; w = np.where(so, gia_so, 1.)
-        if t<T0: s = np.ones(len(i), bool)
-        else:
-            k = t-lan[i]; ph = (np.bincount(hs,ev,minlength=H)+1.5)/(np.bincount(hs,ex,minlength=H)+10); p = np.clip((ev[i]+3*ph[hs[i]])/(ex[i]+3),.001,.95); n = 1e-6*r.random(len(i)); z = {'ngau':n,'xoay':k+n,'tan':p+n,'cho':1-(1-p)**k+n,'phi':(1-(1-p)**k)*b[i]/A+1e-3*n,'lai':k+1e3*so+n}[cs]; od = np.argsort(-z); s = np.zeros(len(i), bool)
-            if ngan: s[od[np.cumsum(w[od])<=q*w.sum()]] = True
-            else: s[od[:int(round(q*len(i)))]] = True
-        j = i[s]; ch = np.abs(F-b[i])>.005; ev[j] += ch[s]; ex[j] += t-lan[j]; b[j] = F[s]; bm[j] = M[s]; lan[j] = t
-        if t>=T0: e1 = 100*(F-b[i])/A; kq.append(pd.DataFrame({'h':hs[i],'t':t,'phi':np.abs(e1),'tong':np.abs(e1+M-bm[i])}))
-    return pd.concat(kq)
 Q = P.sort_values(['t','dv']); R20 = 20; TEN = {'ngau':'Ngẫu nhiên','xoay':'Xoay vòng','tan':'Tần suất trong lịch sử','phi':'Tần suất × thời gian chờ × mức phí'}; KQ = {}; o = []
 tb_t = lambda x, c: x.groupby('t')[c].mean().mean()
 for c in TEN:
@@ -111,7 +99,7 @@ luu(pd.DataFrame(o, columns=['Nước gửi','Ngoại tệ','Số cặp','Số l
 # %% [markdown]
 # ## 79. Bỏ mã có nhiều báo giá có làm lệch RQ2 không
 # %%
-R = pd.read_parquet(TAM+'rpw.parquet'); src = open('../2_python/0_do_cung_gia.py', encoding='utf-8').read(); ns = dict(pd=pd, np=np, re=re, R=R); exec(src[src.index('R.columns = [{'):src.index('trung = d.duplicated')], ns); D0 = ns['d']; D0 = D0[D0.sheet=='moi'].copy()
+R = pd.read_parquet(TAM+'rpw.parquet'); D0 = lam_sach(R)[0]; D0 = D0[D0.sheet=='moi'].copy()
 D0['kenh'] = D0.kenh_goc.map(d.drop_duplicates('kenh_goc').set_index('kenh_goc').kenh); D0['trung'] = D0.duplicated(['dv','t'], keep=False); o = [(n, len(x), 100*x.trung.mean()) for n, x in (('Kênh số', D0[D0.kenh=='so']), ('Quầy', D0[D0.kenh=='quay']), ('Quầy của Western Union', D0[(D0.kenh=='quay')&(D0.hang=='westernunion')]))]; luu(pd.DataFrame(o, columns=['Nhóm','Số báo giá','% bị bỏ do trùng mã']), '79_trung_theo_kenh')
 g = D0.groupby(['dv','t']).agg(tap=('F', lambda s: tuple(sorted(set(s.round(2))))), A=('A','first'), kenh=('kenh','first'), hang=('hang','first'), c=('corridor','first')).reset_index().sort_values(['dv','t'])
 for k in ('tap','t','A'): g['p_'+k] = g.groupby('dv')[k].shift()
@@ -122,7 +110,6 @@ luu(pd.DataFrame(o, columns=['Cách tính','Số cặp','Kênh số trừ quầy
 # %% [markdown]
 # ## 79c. Bỏ đặc điểm thứ bảy (loại đồng tiền) khỏi khóa ghép
 # %%
-R = pd.read_parquet(TAM+'rpw.parquet'); moi = src[src.index('R.columns = [{'):src.index('S = luu(')].replace("d['dv'] = d.dv0 + d.dong_tien.astype(str)", "d['dv'] = d.dv0"); ns = dict(pd=pd, np=np, re=re, R=R); exec(moi, ns); W = ns['V'].copy()
-assert (ns['d'].dv == ns['d'].dv0).all()
+_, d6, _, W, _ = lam_sach(R, tach_tien=False); assert (d6.dv == d6.dv0).all()
 W['y'] = 100.*W.doi; W['so'] = 1.*(W.kenh=='so'); W['hhq'] = W.hang+'|'+W.corridor+'|'+W.t.astype(str); m = pf.feols('y~so|hhq', W[W.kenh.isin(['so','quay'])], vcov={'CRV1':'hang'}).tidy().loc['so']
 luu(pd.DataFrame([('Số cặp', len(W)), ('% đổi phí mỗi quý', W.y.mean()), ('Kênh số trừ quầy', m['Estimate']), ('CI dưới', m['2.5%']), ('CI trên', m['97.5%'])], columns=['Chỉ số','Giá trị']), '79c_bo_dac_diem_7')

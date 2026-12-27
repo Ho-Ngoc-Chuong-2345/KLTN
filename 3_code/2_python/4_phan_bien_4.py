@@ -5,19 +5,15 @@
 # %%
 import os, numpy as np, pandas as pd
 from scipy.stats import t as T
+import sys, importlib; sys.path.insert(0, '../2_python'); chung = importlib.import_module('9_chung')   # tên file bắt đầu bằng số nên không dùng được lệnh import thường
+hai_ben, dong_gop, p_wild, hang_hieu_dung = chung.hai_ben, chung.dong_gop, chung.p_wild, chung.hang_hieu_dung
 OUT = os.environ.get('OUT', '../../4_ket_qua/1_bang') + '/'; TAM = os.environ.get('TAM', '../tam') + '/'
 V = pd.read_parquet(TAM + 'V.parquet'); V['y'] = 100.*V.doi; T1 = 2021*4+1
 O = ['hang','corridor','t']; ON = O + ['ngay','tr_ngay']; LON = ['westernunion','moneygram','ria']
-def hai_ben(x, g):                                   # chỉ giữ nhóm có cả kênh số và quầy
-    m = x.groupby(g).so.transform('mean'); return (m > 0) & (m < 1)
-def uoc_luong(x, g, B=9999):
+def uoc_luong(x, g):
     """Kênh số trừ quầy trong từng nhóm g; sai số gộp cụm theo hãng; p từ wild cluster bootstrap áp giả thuyết bằng 0."""
-    x = x[hai_ben(x, g)].copy(); x['g'] = x.groupby(g).ngroup()
-    a = x.y - x.groupby('g').y.transform('mean'); b = x.so - x.groupby('g').so.transform('mean')
-    A = (a*b).groupby(x.hang).sum().to_numpy(); D = (b**2).groupby(x.hang).sum().to_numpy(); S = D.sum(); n = len(A); b0 = A.sum()/S
-    se = lambda e: np.sqrt((e**2).sum(-1)*n/(n-1))/S
-    s0 = se(A - b0*D); W = np.random.default_rng(1).choice([-1., 1.], (B, n))*A; bs = W.sum(1)/S; p = np.mean(np.abs(bs/se(W - bs[:,None]*D)) >= abs(b0/s0)); q = T.ppf(.975, n-1)
-    return x.groupby(O).ngroups, n, 1/((D/S)**2).sum(), x.y[x.so==1].mean(), x.y[x.so==0].mean(), b0, b0-q*s0, b0+q*s0, p
+    x = x[hai_ben(x, g)]; A, D = dong_gop(x, g); S = D.sum(); n = len(A); b0 = A.sum()/S; s0 = np.sqrt(((A-b0*D)**2).sum()*n/(n-1))/S; q = T.ppf(.975, n-1)
+    return x.groupby(O).ngroups, n, hang_hieu_dung(D), x.y[x.so==1].mean(), x.y[x.so==0].mean(), b0, b0-q*s0, b0+q*s0, p_wild(A, D)
 r = []
 for ma, ten in (('bank branch','Chi nhánh ngân hàng'), ('agent','Đại lý')):
     x = V[(V.kenh=='so') | (V.kenh_goc==ma)].copy(); x['so'] = (x.kenh=='so').astype(float); x = x[hai_ben(x, O)]

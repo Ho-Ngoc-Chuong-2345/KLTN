@@ -1,4 +1,4 @@
-# Tính lại độc lập: đọc lại Excel bằng thư viện khác (calamine), toàn bộ xử lý viết lại bằng SQL (DuckDB) và numpy, không dùng lại dòng code nào của notebook.
+# Tính lại bằng chương trình thứ hai: đọc lại Excel bằng thư viện khác (calamine), toàn bộ xử lý viết lại bằng SQL (DuckDB) và numpy, không dùng lại dòng code nào của notebook.
 import os, duckdb, numpy as np, pandas as pd, sys
 from python_calamine import CalamineWorkbook
 K=os.environ.get('OUT','../4_ket_qua/1_bang')+'/'; wb=CalamineWorkbook.from_path(os.environ.get('RPW','../2_du_lieu/rpw_dataset_2011_2025_q3.xlsx'))

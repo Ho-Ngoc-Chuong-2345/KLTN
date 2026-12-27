@@ -5,17 +5,15 @@
 # %%
 import os, numpy as np, pandas as pd
 from scipy.stats import t as T
+import sys, importlib; sys.path.insert(0, '../2_python'); chung = importlib.import_module('9_chung')   # tên file bắt đầu bằng số nên không dùng được lệnh import thường
+hai_ben, dong_gop = chung.hai_ben, chung.dong_gop
 OUT = os.environ.get('OUT', '../../4_ket_qua/1_bang') + '/'; TAM = os.environ.get('TAM', '../tam') + '/'
 V = pd.read_parquet(TAM + 'V.parquet'); V['y'] = 100.*V.doi; O = ['hang','corridor','t']; ON = O + ['ngay','tr_ngay']; O0 = O + ['tr_ngay']; LON = ['westernunion','moneygram','ria']
 V = V[V.kenh.isin(['so','quay'])].copy(); V['so'] = (V.kenh=='so').astype(float); HANG = np.sort(V.hang.unique())
-def hai_ben(x, g): m = x.groupby(g).so.transform('mean'); return (m > 0) & (m < 1)
-def dong_gop(x, g):
-    """Tử số và mẫu số của ước lượng trong nhóm, cộng theo hãng."""
-    x = x[hai_ben(x, g)]; q = x.groupby(g); a = x.y - q.y.transform('mean'); b = x.so - q.so.transform('mean')
-    z = pd.DataFrame({'h': x.hang, 'A': a*b, 'D': b*b}).groupby('h').sum().reindex(HANG).fillna(0); return z.A.to_numpy(), z.D.to_numpy()
+def gop_hang(x, g): return [z.reindex(HANG).fillna(0).to_numpy() for z in dong_gop(x, g)]      # đủ mọi hãng, cùng thứ tự, để cộng trừ các ước lượng
 def nhom(x):
     x = x[hai_ben(x, O)].copy(); x['c'] = hai_ben(x, ON); x['oc'] = x.groupby(O).c.transform('max'); x['c0'] = hai_ben(x, O0); x['oc0'] = x.groupby(O).c0.transform('max')
-    return {'gộp': dong_gop(x, O), 'cùng': dong_gop(x[x.c], ON), 'khác': dong_gop(x[~x.oc], O), 'cùng0': dong_gop(x[x.c0], O0), 'khác0': dong_gop(x[~x.oc0], O)}
+    return {'gộp': gop_hang(x, O), 'cùng': gop_hang(x[x.c], ON), 'khác': gop_hang(x[~x.oc], O), 'cùng0': gop_hang(x[x.c0], O0), 'khác0': gop_hang(x[~x.oc0], O)}
 def to_hop(P):
     """Tổ hợp tuyến tính các ước lượng dùng chung cụm hãng. CV1: gộp cụm thông thường; CV3: jackknife bỏ từng hãng, thận trọng hơn khi ít cụm hiệu dụng."""
     b = sum(c*A.sum()/D.sum() for c, A, D in P); co = np.where(sum(D for _, A, D in P) > 0)[0]; n = len(co); q = T.ppf(.975, n-1)
@@ -40,7 +38,7 @@ R = pd.DataFrame(r, columns=['Loại','So sánh','Số hãng','Ước lượng',
 d = pd.read_parquet(TAM + 'd.parquet'); d = d[d.sheet=='moi']; Q = set(V.t.unique())
 s = d[['dv','t','F']].rename(columns={'F':'F1'}); s['t'] -= 1; z = d[(d.F > 0) & d.kenh.isin(['so','quay']) & (d.t+1).isin(Q)].merge(s, on=['dv','t'], how='left')
 z['so'] = (z.kenh=='so').astype(float); z['con'] = z.F1.notna(); z['y'] = np.where(z.con, 100.*((z.F1-z.F).abs() > .005), np.nan); z = z[hai_ben(z, O)].copy()
-def fe(w): x = z.assign(y=w); x = x[x.y.notna()]; n, b, a, c, _, _ = to_hop([(1, *dong_gop(x, O))]); return len(x), b, a, c
+def fe(w): x = z.assign(y=w); x = x[x.y.notna()]; n, b, a, c, _, _ = to_hop([(1, *gop_hang(x, O))]); return len(x), b, a, c
 gan = lambda a, b: np.where(z.con, z.y, np.where(z.so==1, a, b)); q = z[z.con].groupby('so').y.mean(); r = [('Tỷ lệ còn quan sát được ở quý sau (%)', *fe(100.*z.con)), ('Chỉ báo giá còn quan sát được', *fe(z.y))]
 for k in (2, 3): r.append((f'Báo giá mất đổi phí gấp {k} lần báo giá còn lại', *fe(gan(k*q[1], k*q[0]))))
 r += [('Mọi báo giá mất đều đổi phí', *fe(gan(100., 100.))), ('Mọi báo giá mất đều giữ phí', *fe(gan(0., 0.))), ('Cực đoan: chỉ báo giá số bị mất là đổi phí', *fe(gan(100., 0.))), ('Cực đoan: chỉ báo giá quầy bị mất là đổi phí', *fe(gan(0., 100.)))]

@@ -3,6 +3,8 @@
 # Chạy SAU `0_do_cung_gia.ipynb`. Mỗi phép thử lấy từ một dự đoán hoặc một cách đo của nghiên cứu trước. Tất cả được thêm sau khi đã biết kết quả chính (hậu nghiệm). Kết quả lưu ở file 80 đến 87.
 # %%
 import os, numpy as np, pandas as pd, pyfixest as pf, warnings; warnings.filterwarnings('ignore')
+import sys, importlib; sys.path.insert(0, '../2_python'); chung = importlib.import_module('9_chung')   # tên file bắt đầu bằng số nên không dùng được lệnh import thường
+mo_phong, dong_gop, p_wild = chung.mo_phong, chung.dong_gop, chung.p_wild
 OUT = os.environ.get('OUT', '../../4_ket_qua/1_bang') + '/'; TAM = os.environ.get('TAM', '../tam') + '/'; 
 def luu(d, ten): d.to_csv(OUT+ten+'.csv', index=False, encoding='utf-8-sig'); print('\n', ten); print(d.round(3).to_string()); return d
 d, P, V = (pd.read_parquet(f'{TAM}{k}.parquet') for k in ('d','P','V')); d = d[d.sheet=='moi'].copy(); P = P[P.sheet=='moi'].copy()
@@ -101,15 +103,12 @@ A = A[A[[f'l{k}' for k in range(1,9)]].notna().all(axis=1)].copy(); m = pf.feols
 # ## 86. Kiểm lại các nhận xét của lượt phản biện độc lập bản v3
 # Ngưỡng độ lớn; so với Cavallo (2017); loại hãng; mức phí so với đối thủ khi phí đã đứng yên; hãng nào tạo ra thay đổi rất nhỏ.
 # %%
-def wild(X, c='y', B=9999):
-    m = X.groupby('hhq').so.transform('mean'); L = X[(m>0)&(m<1)].copy(); L['a'] = L[c]-L.groupby('hhq')[c].transform('mean'); L['b'] = L.so-L.groupby('hhq').so.transform('mean')
-    A = (L.a*L.b).groupby(L.hang).sum().to_numpy(); D = (L.b**2).groupby(L.hang).sum().to_numpy(); S = D.sum(); W = np.random.default_rng(1).choice([-1.,1.], (B,len(A))); w = W*A; bs = w.sum(1)/S; se = np.sqrt(((w-bs[:,None]*D)**2).sum(1))/S; b0 = A.sum()/S; return np.mean(np.abs(bs/se) >= abs(b0/(np.sqrt(((A-b0*D)**2).sum())/S)))
 LON3 = ['westernunion','moneygram','ria']; K = V[V.kenh.isin(['so','quay'])].copy(); K['a'] = np.where(K.doi&(K.F>0), 100*np.abs(np.log(K.F.where(K.F>0)/K.tr_F)), np.nan); K['dao'] = K.doi & ((np.abs(K.F1-K.tr_F)<=.005)|(np.abs(K.F-K.F_2)<=.005)); o = []
 for th in (0,2,5,10,20):
     K['z'] = 100.*(K.doi&~(K.a<th))
-    for n, x in (('Mọi cặp',K),('Cùng tốc độ',K[K.cung]),('Cùng tốc độ, bỏ ba hãng lớn',K[K.cung&~K.hang.isin(LON3)]),('Cùng tốc độ, bỏ lần quay lại',K[K.cung&~K.dao])): r = hq('z~so|hhq', x, ['so'])[0]; o.append((f'Đổi từ {th}% trở lên' if th else 'Mọi lần đổi', n, r[1], x[x.so==0].z.mean(), *r[2:], wild(x,'z')))
+    for n, x in (('Mọi cặp',K),('Cùng tốc độ',K[K.cung]),('Cùng tốc độ, bỏ ba hãng lớn',K[K.cung&~K.hang.isin(LON3)]),('Cùng tốc độ, bỏ lần quay lại',K[K.cung&~K.dao])): r = hq('z~so|hhq', x, ['so'])[0]; o.append((f'Đổi từ {th}% trở lên' if th else 'Mọi lần đổi', n, r[1], x[x.so==0].z.mean(), *r[2:], p_wild(*dong_gop(x,'hhq','z'))))
 Z = K[K.a.notna()].copy(); Z['z'] = 100.*(Z.a<5)
-for n, x in (('Mọi cặp',Z),('Cùng tốc độ',Z[Z.cung]),('Cùng tốc độ, bỏ ba hãng lớn',Z[Z.cung&~Z.hang.isin(LON3)]),('Bỏ ba hãng lớn',Z[~Z.hang.isin(LON3)]),('Bỏ lần quay lại',Z[~Z.dao])): r = hq('z~so|hhq', x, ['so'])[0]; o.append(('Trong các lần đổi: tỷ lệ đổi dưới 5%', n, r[1], x[x.so==0].z.mean(), *r[2:], wild(x,'z')))
+for n, x in (('Mọi cặp',Z),('Cùng tốc độ',Z[Z.cung]),('Cùng tốc độ, bỏ ba hãng lớn',Z[Z.cung&~Z.hang.isin(LON3)]),('Bỏ ba hãng lớn',Z[~Z.hang.isin(LON3)]),('Bỏ lần quay lại',Z[~Z.dao])): r = hq('z~so|hhq', x, ['so'])[0]; o.append(('Trong các lần đổi: tỷ lệ đổi dưới 5%', n, r[1], x[x.so==0].z.mean(), *r[2:], p_wild(*dong_gop(x,'hhq','z'))))
 luu(pd.DataFrame(o, columns=['Kết quả đo','Mẫu','Số cặp','TB ở quầy (%)','Kênh số trừ quầy','CI dưới','CI trên','p','p, wild bootstrap']), '86_nguong_do_lon')
 g = K.groupby(['hhq','kenh']).agg(doi=('doi','max'), F=('F','median')).unstack().dropna(); a, b = g[('doi','so')].astype(bool), g[('doi','quay')].astype(bool); u = K[K.nhan=='cash'].groupby(['hhq','kenh']).F.median().unstack().dropna(); C1 = K[K.nhan=='cash'].groupby(['hhq','kenh']).C.median().unstack().dropna(); bang = ((g[('F','so')]-g[('F','quay')]).abs()<.005)
 e = 100*(a.mean()*b.mean())/(a.mean()+b.mean()-a.mean()*b.mean()); o = [('Số ô hãng, hành lang, quý có cả hai kênh', len(g)), ('% ô có phí trung vị bằng nhau', 100*bang.mean()), ('% như trên, cùng nhận tiền mặt', 100*((u.so-u.quay).abs()<.005).mean()), ('% ô phí kênh số thấp hơn, cùng nhận tiền mặt', 100*(u.so<u.quay-.005).mean()), ('% ô tổng chi phí kênh số thấp hơn, cùng nhận tiền mặt', 100*(C1.so<C1.quay-.005).mean()), ('% ô có đổi phí, kênh số', 100*a.mean()), ('% ô có đổi phí, quầy', 100*b.mean()), ('% đổi ở cả hai kênh, trong các ô có ít nhất một kênh đổi', 100*(a&b).sum()/(a|b).sum()), ('% như trên nếu hai kênh đổi độc lập', e)]
@@ -138,7 +137,6 @@ luu(pd.DataFrame(o, columns=['Phép so','Số cặp','Chênh lệch (điểm %)'
 # %% [markdown]
 # ## 88. Mô phỏng khảo sát: chọn theo tỷ lệ với tần suất (Cho và Garcia-Molina 2003)
 # %%
-s_ = open('../2_python/2_phan_bien_2.py', encoding='utf-8').read(); exec(s_[s_.index('def mo_phong('):s_.index("Q = P.sort_values(['t','dv'])")].replace("'lai':k+1e3*so+n}", "'lai':k+1e3*so+n,'tyle':np.log(np.maximum(r.random(len(i)),1e-12))/p}"))
 Q = P.sort_values(['t','dv']); tb_t = lambda x, c: x.groupby('t')[c].mean().mean(); o = []
 for c, n in (('xoay','Xoay vòng'),('ngau','Ngẫu nhiên'),('tyle','Ngẫu nhiên, xác suất tỷ lệ với tần suất'),('tan','Luôn chọn nơi tần suất cao nhất')):
     for q in (.2,.4): v = [tb_t(mo_phong(Q,c,q,s),'phi') for s in range(5)]; o.append((n, f'{100*q:.0f}%', np.mean(v), min(v), max(v)))
@@ -151,11 +149,9 @@ luu(pd.DataFrame(o, columns=['Cách chọn','Tỷ lệ khảo sát','Sai số ph
 K = V[V.kenh.isin(['so','quay'])].copy(); K['yr'] = (100.*((K.ref-K.tr_ref).abs()>.005)).where(K.ref.notna()&K.tr_ref.notna()).astype(float); K['a5'] = 100.*(K.doi&~((100*np.log(K.F.where(K.F>0)/K.tr_F)).abs()<5)).astype(float)
 m = K.groupby('hhq').so.transform('mean'); H = K[(m>0)&(m<1)].copy(); H['ng'] = H.hhq+'|'+H.ngay.astype(str)+'|'+H.tr_ngay.astype(str); H['ngt'] = H.hhq+'|'+H.tr_ngay.astype(str)
 m = H.groupby('ng').so.transform('mean'); H['cn'] = (m>0)&(m<1); H['cno'] = H.groupby('hhq').cn.transform('max'); m = H.groupby('ngt').so.transform('mean'); H['ct'] = (m>0)&(m<1); H['cto'] = H.groupby('hhq').ct.transform('max'); H['gd'] = np.where(H.t<T1,1,np.where(H.t<T2,2,3)); LON3 = ['westernunion','moneygram','ria']
-def wild2(X, fe, c, B=9999):
-    L = X.copy(); L['a'] = L[c]-L.groupby(fe)[c].transform('mean'); L['b'] = L.so-L.groupby(fe).so.transform('mean'); L = L[L.groupby(fe).so.transform('nunique')>1]; A = (L.a*L.b).groupby(L.hang).sum().to_numpy(); D = (L.b**2).groupby(L.hang).sum().to_numpy(); S = D.sum(); W = np.random.default_rng(1).choice([-1.,1.],(B,len(A))); w = W*A; bs = w.sum(1)/S; se = np.sqrt(((w-bs[:,None]*D)**2).sum(1))/S; b0 = A.sum()/S; return np.mean(np.abs(bs/se)>=abs(b0/(np.sqrt(((A-b0*D)**2).sum())/S)))
 o = []
 def ghi(n, x, fe='hhq', c='y'):
-    x = x[x[c].notna()]; r = hq(f'{c}~so|{fe}', x, ['so'])[0]; o.append((n, x.hhq.nunique(), x.hang.nunique(), x[x.so==1][c].mean(), x[x.so==0][c].mean(), *r[2:], wild2(x, fe, c)))
+    x = x[x[c].notna()]; r = hq(f'{c}~so|{fe}', x, ['so'])[0]; o.append((n, x.hhq.nunique(), x.hang.nunique(), x[x.so==1][c].mean(), x[x.so==0][c].mean(), *r[2:], p_wild(*dong_gop(x, fe, c))))
 ghi('Mọi ô có cả hai kênh', H); ghi('Hai kênh khảo sát cùng ngày ở cả hai quý', H[H.cn], 'ng'); ghi('Hai kênh không cùng ngày', H[~H.cno]); ghi('Phân theo ngày của quý trước: cùng ngày', H[H.ct], 'ngt'); ghi('Phân theo ngày của quý trước: khác ngày', H[~H.cto])
 for k, n in ((1,'Trước Q2/2021'),(2,'Q2/2021 đến Q3/2022'),(3,'Từ Q4/2022')): ghi(f'{n}, cùng ngày', H[H.cn&(H.gd==k)], 'ng')
 for k, n in ((2,'Q2/2021 đến Q3/2022'),(3,'Từ Q4/2022')): ghi(f'{n}, khác ngày', H[~H.cno&(H.gd==k)])
