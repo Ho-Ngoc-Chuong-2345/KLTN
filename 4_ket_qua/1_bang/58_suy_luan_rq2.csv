@@ -1,0 +1,17 @@
+﻿Chỉ số,Giá trị
+Ước lượng chính (điểm %),-4.846092510483127
+"p, wild cluster bootstrap",0.026202620262026202
+"CI dưới, wild cluster bootstrap",-13.099999999999902
+"CI trên, wild cluster bootstrap",-0.99999999999973
+Số hãng có cả hai kênh,121.0
+Số hãng hiệu dụng trong RQ2,4.9244000352845045
+Số hãng hiệu dụng trong RQ1,17.054535622485005
+Trọng số của Western Union (%),33.28981738162876
+Trọng số của MoneyGram (%),27.60437969118394
+Trọng số của Ria (%),11.611438564479494
+Bỏ từng hãng: ước lượng thấp nhất,-6.382678581259942
+Bỏ từng hãng: ước lượng cao nhất,-3.204132220548125
+Poisson: tỷ số tần suất số/quầy,0.7849572290555279
+Poisson: CI dưới,0.6465371444273237
+Poisson: CI trên,0.953012300619325
+Mức nhỏ nhất phát hiện được với lực 80% (điểm %),5.2009267062364835

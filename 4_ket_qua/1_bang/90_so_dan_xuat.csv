@@ -1,0 +1,16 @@
+﻿Chỉ số,Giá trị
+Tần suất đổi phí quy về tháng (%),6.783510113881775
+Thời gian giữ phí ngầm định (tháng),14.235777245710182
+% đứng yên 8 quý nếu mọi dịch vụ cùng xác suất,18.527886766086816
+% dịch vụ không đổi phí mỗi quý,80.99873493574805
+"Tỷ lệ chuyển tỷ giá, tiền gửi lên giá trên 5% (%)",95.06539138543387
+"Tỷ lệ chuyển tỷ giá, tiền gửi mất giá trên 5% (%)",96.4232160513277
+Biến động 5% nâng xác suất đổi phí (điểm %),1.1135474507131005
+Tiền gửi lên giá 5%: hãng giữ thêm (điểm %),0.25510959479667
+Quy ra USD khi gửi 200,0.51021918959334
+"LightGBM giảm sai số so với quy tắc vừa đổi, khảo sát 20% (%)",1.2503583431943466
+Phần hơn của quy tắc vừa đổi so với phần hơn của mô hình (%),97.81818181818183
+% dòng mất do mã có nhiều báo giá,5.081763567864783
+Wise so với Remitly (lần),7.469872395411277
+"% phí của Remitly là số chẵn hoặc đuôi ,99",90.32418127687727
+"% phí của Wise là số chẵn hoặc đuôi ,99",6.963987598378249

@@ -1,0 +1,9 @@
+﻿Bước,Số dòng
+Báo giá trong file gốc,253960
+Bỏ dịch vụ không công bố tỷ giá,246542
+"Bỏ dòng thiếu số tiền gửi, phí, chênh lệch tỷ giá, hoặc phí âm",246410
+"Bỏ dòng trùng dịch vụ, quý và giá",245525
+Bỏ dịch vụ có nhiều báo giá khác nhau trong cùng quý (không ghép chắc chắn được),233048
+Cặp quý liền nhau của cùng dịch vụ,181660
+Trong đó số tiền gửi không đổi,181548
+"Mẫu chính: từ Q2/2016, dịch vụ có thu phí ở quý trước",150190

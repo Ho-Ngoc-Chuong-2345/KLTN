@@ -1,0 +1,6 @@
+2_du_lieu/*.xlsx
+3_code/tam/
+__pycache__/
+.ipynb_checkpoints/
+.DS_Store
+~$*
